@@ -16,6 +16,26 @@ const getMedicines = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const getCatalogOptions = catchAsync(async (_req: Request, res: Response) => {
+  const result = await MedicineService.getMedicineCatalogOptionsFromDB();
+  sendResponse(res, {
+    statusCode: StatusCode.OK,
+    success: true,
+    message: 'Medicine catalog options retrieved successfully',
+    data: result,
+  });
+});
+
+const createCatalogOption = catchAsync(async (req: Request, res: Response) => {
+  const result = await MedicineService.createMedicineCatalogOptionIntoDB(req.body);
+  sendResponse(res, {
+    statusCode: StatusCode.CREATED,
+    success: true,
+    message: 'Medicine catalog option saved',
+    data: result,
+  });
+});
+
 const getManagedMedicines = catchAsync(async (_req: Request, res: Response) => {
   const result = await MedicineService.getManagedMedicinesFromDB();
   sendResponse(res, {
@@ -175,6 +195,8 @@ const verifyPayment = catchAsync(async (req: Request, res: Response) => {
 
 export const MedicineController = {
   getMedicines,
+  getCatalogOptions,
+  createCatalogOption,
   getManagedMedicines,
   getOverview,
   createMedicine,

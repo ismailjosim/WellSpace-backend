@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MedicineOrderStatus, MedicinePaymentMethod } from '@prisma/client';
+import { MedicineCatalogType, MedicineOrderStatus, MedicinePaymentMethod } from '@prisma/client';
 
 const medicineFields = {
   name: z.string().trim().min(2),
@@ -30,6 +30,43 @@ export const medicineUpdateSchema = z.object({
   requiresPrescription: medicineFields.requiresPrescription.optional(),
   isActive: z.boolean().optional(),
 });
+
+export const medicineCatalogOptionSchema = z.object({
+  type: z.nativeEnum(MedicineCatalogType),
+  value: z.string().trim().min(2).max(120),
+});
+
+const optionalQueryText = z.string().trim().max(120).optional();
+const optionalQueryBoolean = z.enum(['true', 'false']).optional();
+const optionalQueryPrice = z.preprocess(
+  (value) => (value === '' || value === undefined ? undefined : value),
+  z.coerce.number().min(0).optional()
+);
+
+export const medicineQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    name: optionalQueryText,
+    category: optionalQueryText,
+    genericName: optionalQueryText,
+    brand: optionalQueryText,
+    manufacturer: optionalQueryText,
+    dosageForm: optionalQueryText,
+    strength: optionalQueryText,
+    prescription: optionalQueryBoolean,
+    inStock: optionalQueryBoolean,
+    minPrice: optionalQueryPrice,
+    maxPrice: optionalQueryPrice,
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(24),
+    sortBy: z.enum(['name', 'price', 'createdAt']).default('name'),
+    sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  })
+  .refine(
+    ({ minPrice, maxPrice }) =>
+      minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice,
+    { message: 'Minimum price cannot be greater than maximum price.' }
+  );
 
 export const createOrderSchema = z.object({
   items: z

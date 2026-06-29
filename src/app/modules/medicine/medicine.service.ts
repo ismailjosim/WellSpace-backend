@@ -1,4 +1,5 @@
 import {
+  MedicineCatalogType,
   MedicineOrderStatus,
   MedicinePaymentMethod,
   PaymentStatus,
@@ -13,7 +14,9 @@ import { stripeConfig } from '@/config/stripe.config';
 import { envVars } from '@/config/env';
 import {
   createOrderSchema,
+  medicineCatalogOptionSchema,
   medicineCreateSchema,
+  medicineQuerySchema,
   medicineUpdateSchema,
   orderStatusSchema,
   stockUpdateSchema,
@@ -22,37 +25,152 @@ import type Stripe from 'stripe';
 import { deleteFromCloudinary, getSecurePrescriptionUrl } from '@/config/multer.config';
 
 const toPublicMedicineWhere = (query: Record<string, unknown>) => {
+  const normalizedQuery = Object.fromEntries(
+    Object.entries(query).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])
+  );
+  const parsed = medicineQuerySchema.safeParse(normalizedQuery);
+  if (!parsed.success) {
+    throw new AppError(
+      StatusCode.BAD_REQUEST,
+      parsed.error.issues[0]?.message || 'Invalid medicine filters.'
+    );
+  }
+  const filters = parsed.data;
   const and: Prisma.MedicineWhereInput[] = [{ isActive: true }];
-  const searchTerm = typeof query.search === 'string' ? query.search.trim() : '';
-  const category = typeof query.category === 'string' ? query.category.trim() : '';
-  const prescription = query.prescription;
 
-  if (searchTerm) {
+  if (filters.search) {
     and.push({
       OR: [
-        { name: { contains: searchTerm, mode: 'insensitive' } },
-        { genericName: { contains: searchTerm, mode: 'insensitive' } },
-        { brand: { contains: searchTerm, mode: 'insensitive' } },
-        { manufacturer: { contains: searchTerm, mode: 'insensitive' } },
+        { name: { contains: filters.search, mode: 'insensitive' } },
+        { genericName: { contains: filters.search, mode: 'insensitive' } },
+        { brand: { contains: filters.search, mode: 'insensitive' } },
+        { manufacturer: { contains: filters.search, mode: 'insensitive' } },
+        { category: { contains: filters.search, mode: 'insensitive' } },
+        { dosageForm: { contains: filters.search, mode: 'insensitive' } },
+        { strength: { contains: filters.search, mode: 'insensitive' } },
       ],
     });
   }
-  if (category) {
-    and.push({ category: { equals: category, mode: 'insensitive' } });
+
+  for (const field of [
+    'name',
+    'category',
+    'genericName',
+    'brand',
+    'manufacturer',
+    'dosageForm',
+    'strength',
+  ] as const) {
+    const value = filters[field];
+    if (value) {
+      and.push({
+        [field]: {
+          ...(field === 'name' ? { contains: value } : { equals: value }),
+          mode: 'insensitive',
+        },
+      });
+    }
   }
-  if (prescription === 'true' || prescription === 'false') {
-    and.push({ requiresPrescription: prescription === 'true' });
+  if (filters.prescription) {
+    and.push({ requiresPrescription: filters.prescription === 'true' });
+  }
+  if (filters.inStock) {
+    and.push({ stock: filters.inStock === 'true' ? { gt: 0 } : { equals: 0 } });
+  }
+  if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
+    and.push({
+      price: {
+        ...(filters.minPrice !== undefined ? { gte: filters.minPrice } : {}),
+        ...(filters.maxPrice !== undefined ? { lte: filters.maxPrice } : {}),
+      },
+    });
   }
 
-  return { AND: and };
+  return { where: { AND: and }, filters };
 };
 
 const getMedicinesFromDB = async (query: Record<string, unknown>) => {
-  return prisma.medicine.findMany({
-    where: toPublicMedicineWhere(query),
-    orderBy: [{ category: 'asc' }, { name: 'asc' }],
-    take: 100,
+  const { where, filters } = toPublicMedicineWhere(query);
+  const skip = (filters.page - 1) * filters.limit;
+  const [data, total] = await Promise.all([
+    prisma.medicine.findMany({
+      where,
+      orderBy: { [filters.sortBy]: filters.sortOrder },
+      skip,
+      take: filters.limit,
+    }),
+    prisma.medicine.count({ where }),
+  ]);
+  return {
+    data,
+    meta: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      totalPages: Math.ceil(total / filters.limit),
+    },
+  };
+};
+
+const normalizeCatalogValue = (value: string) =>
+  value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+
+const normalizeCatalogKey = (value: string) => normalizeCatalogValue(value).toLocaleLowerCase('en');
+
+const getMedicineCatalogOptionsFromDB = async () =>
+  prisma.medicineCatalogOption.findMany({
+    orderBy: [{ type: 'asc' }, { value: 'asc' }],
   });
+
+const createMedicineCatalogOptionIntoDB = async (rawPayload: unknown) => {
+  const payload = medicineCatalogOptionSchema.safeParse(rawPayload);
+  if (!payload.success) {
+    throw new AppError(
+      StatusCode.BAD_REQUEST,
+      payload.error.issues[0]?.message || 'Invalid catalog option.'
+    );
+  }
+
+  const value = normalizeCatalogValue(payload.data.value);
+  const normalizedValue = normalizeCatalogKey(value);
+  const where = {
+    type_normalizedValue: {
+      type: payload.data.type,
+      normalizedValue,
+    },
+  };
+  const existing = await prisma.medicineCatalogOption.findUnique({ where });
+  if (existing) return existing;
+
+  try {
+    return await prisma.medicineCatalogOption.create({
+      data: { type: payload.data.type, value, normalizedValue },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const concurrentDuplicate = await prisma.medicineCatalogOption.findUnique({ where });
+      if (concurrentDuplicate) return concurrentDuplicate;
+    }
+    throw error;
+  }
+};
+
+const resolveCatalogValue = async (type: MedicineCatalogType, value: string) => {
+  const option = await prisma.medicineCatalogOption.findUnique({
+    where: {
+      type_normalizedValue: {
+        type,
+        normalizedValue: normalizeCatalogKey(value),
+      },
+    },
+  });
+  if (!option) {
+    throw new AppError(
+      StatusCode.BAD_REQUEST,
+      `Select or add a valid ${type.toLowerCase().replaceAll('_', ' ')} option first.`
+    );
+  }
+  return option.value;
 };
 
 const getManagedMedicinesFromDB = async () => {
@@ -90,11 +208,23 @@ const createMedicineIntoDB = async (req: {
       payload.error.issues[0]?.message || 'Invalid medicine details.'
     );
   }
+  const [category, genericName, brand, manufacturer, dosageForm] = await Promise.all([
+    resolveCatalogValue(MedicineCatalogType.CATEGORY, payload.data.category),
+    resolveCatalogValue(MedicineCatalogType.GENERIC_NAME, payload.data.genericName),
+    resolveCatalogValue(MedicineCatalogType.BRAND, payload.data.brand),
+    resolveCatalogValue(MedicineCatalogType.MANUFACTURER, payload.data.manufacturer),
+    resolveCatalogValue(MedicineCatalogType.DOSAGE_FORM, payload.data.dosageForm),
+  ]);
   await validateMedicineImage(req.file);
 
   return prisma.medicine.create({
     data: {
       ...payload.data,
+      category,
+      genericName,
+      brand,
+      manufacturer,
+      dosageForm,
       imageUrl: req.file?.path,
     },
   });
@@ -111,6 +241,40 @@ const updateMedicineIntoDB = async (
       payload.error.issues[0]?.message || 'Invalid medicine details.'
     );
   }
+  const catalogFields = {
+    ...(payload.data.category
+      ? {
+          category: await resolveCatalogValue(MedicineCatalogType.CATEGORY, payload.data.category),
+        }
+      : {}),
+    ...(payload.data.genericName
+      ? {
+          genericName: await resolveCatalogValue(
+            MedicineCatalogType.GENERIC_NAME,
+            payload.data.genericName
+          ),
+        }
+      : {}),
+    ...(payload.data.brand
+      ? { brand: await resolveCatalogValue(MedicineCatalogType.BRAND, payload.data.brand) }
+      : {}),
+    ...(payload.data.manufacturer
+      ? {
+          manufacturer: await resolveCatalogValue(
+            MedicineCatalogType.MANUFACTURER,
+            payload.data.manufacturer
+          ),
+        }
+      : {}),
+    ...(payload.data.dosageForm
+      ? {
+          dosageForm: await resolveCatalogValue(
+            MedicineCatalogType.DOSAGE_FORM,
+            payload.data.dosageForm
+          ),
+        }
+      : {}),
+  };
   await validateMedicineImage(req.file);
 
   const existing = await prisma.medicine.findUnique({ where: { id } });
@@ -120,6 +284,7 @@ const updateMedicineIntoDB = async (
     where: { id },
     data: {
       ...payload.data,
+      ...catalogFields,
       ...(req.file?.path ? { imageUrl: req.file.path } : {}),
     },
   });
@@ -518,6 +683,8 @@ const verifyMedicinePaymentForPatient = async (sessionId: string, user: JwtPaylo
 
 export const MedicineService = {
   getMedicinesFromDB,
+  getMedicineCatalogOptionsFromDB,
+  createMedicineCatalogOptionIntoDB,
   getManagedMedicinesFromDB,
   createMedicineIntoDB,
   updateMedicineIntoDB,

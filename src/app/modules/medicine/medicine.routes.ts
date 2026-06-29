@@ -9,6 +9,12 @@ const router = Router();
 const shopStaffRoles = [UserRole.SHOP_MANAGER, UserRole.SHOP_ASSISTANT];
 const shopManagerRole = [UserRole.SHOP_MANAGER];
 
+router.get('/catalog-options', MedicineController.getCatalogOptions);
+router.post(
+  '/catalog-options',
+  checkAuth(...shopManagerRole),
+  MedicineController.createCatalogOption
+);
 router.get('/', MedicineController.getMedicines);
 router.get(
   '/admin-overview',

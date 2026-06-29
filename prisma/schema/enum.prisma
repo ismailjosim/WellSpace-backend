@@ -54,6 +54,14 @@ enum MedicineOrderStatus {
   CANCELLED
 }
 
+enum MedicineCatalogType {
+  CATEGORY
+  GENERIC_NAME
+  BRAND
+  MANUFACTURER
+  DOSAGE_FORM
+}
+
 enum AppointmentStatus {
   SCHEDULED
   INPROGRESS

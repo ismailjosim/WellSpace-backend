@@ -1,5 +1,6 @@
 import { type Request, type Response } from 'express';
 import catchAsync from '@/shared/catchAsync';
+import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { AppointmentService } from './appointment.service';
@@ -94,7 +95,7 @@ const createAppointmentWithPayLater = catchAsync(async (req: Request, res: Respo
 
 const initiatePayment = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
-  const { id } = req.params;
+  const id = getRouteParam(req, 'id');
   const result = await AppointmentService.initiatePaymentForAppointment(id, user);
 
   sendResponse(res, {

@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import catchAsync from '@/shared/catchAsync';
+import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { PrescriptionService } from './prescription.service';
@@ -35,7 +36,7 @@ const getMyPrescriptions = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getSinglePrescription = catchAsync(async (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = getRouteParam(req, 'id');
   const prescription = await PrescriptionService.getSinglePrescriptionFromDB(req.user, id);
 
   sendResponse(res, {
@@ -67,7 +68,7 @@ const getDoctorDueFollowUps = catchAsync(async (req: Request, res: Response) => 
 });
 
 const bookFollowUpAppointment = catchAsync(async (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = getRouteParam(req, 'id');
   const { scheduleId } = req.body;
   const result = await PrescriptionService.bookFollowUpAppointmentInDB(req.user, id, scheduleId);
 

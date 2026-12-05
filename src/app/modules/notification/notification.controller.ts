@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { JwtPayload } from 'jsonwebtoken';
 import catchAsync from '@/shared/catchAsync';
+import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { pick } from '@/utils/prismaFilter';
@@ -35,7 +36,7 @@ const getMyNotifications = catchAsync(async (req: Request, res: Response) => {
 
 const markNotificationAsRead = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
-  const { id } = req.params;
+  const id = getRouteParam(req, 'id');
   const result = await NotificationService.markNotificationAsReadIntoDB(user, id);
 
   sendResponse(res, {
@@ -65,7 +66,7 @@ const streamMyNotifications = catchAsync(async (req: Request, res: Response) => 
 
 const getSingleNotification = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
-  const { id } = req.params;
+  const id = getRouteParam(req, 'id');
   const result = await NotificationService.getSingleNotificationFromDB(user, id);
 
   sendResponse(res, {

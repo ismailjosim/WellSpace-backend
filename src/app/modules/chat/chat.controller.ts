@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express';
 import catchAsync from '@/shared/catchAsync';
+import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { ChatService } from './chat.service';
 
 const getChatRoom = catchAsync(async (req: Request, res: Response) => {
-  const { appointmentId } = req.params;
+  const appointmentId = getRouteParam(req, 'appointmentId');
   const result = await ChatService.getOrCreateChatRoom(appointmentId, req.user);
 
   sendResponse(res, {
@@ -17,7 +18,7 @@ const getChatRoom = catchAsync(async (req: Request, res: Response) => {
 });
 
 const sendMessage = catchAsync(async (req: Request, res: Response) => {
-  const { appointmentId } = req.params;
+  const appointmentId = getRouteParam(req, 'appointmentId');
   const result = await ChatService.sendMessage(appointmentId, req.user, req.body);
 
   sendResponse(res, {
@@ -29,7 +30,7 @@ const sendMessage = catchAsync(async (req: Request, res: Response) => {
 });
 
 const markAsRead = catchAsync(async (req: Request, res: Response) => {
-  const { appointmentId } = req.params;
+  const appointmentId = getRouteParam(req, 'appointmentId');
   const result = await ChatService.markMessagesAsRead(appointmentId, req.user);
 
   sendResponse(res, {

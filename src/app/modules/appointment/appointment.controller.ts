@@ -1,5 +1,6 @@
 import { type Request, type Response } from 'express';
 import catchAsync from '@/shared/catchAsync';
+import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { AppointmentService } from './appointment.service';

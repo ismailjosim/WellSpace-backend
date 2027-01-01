@@ -12,10 +12,7 @@ const checkAuth =
   (...authRoles: string[]) =>
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      let accessToken =
-        req?.headers?.authorization ||
-        req?.cookies?.accessToken ||
-        (req?.query?.token as string | undefined);
+      let accessToken = req?.headers?.authorization || req?.cookies?.accessToken;
 
       // Remove "Bearer " prefix if present
       if (accessToken && accessToken.startsWith('Bearer ')) {
@@ -23,16 +20,32 @@ const checkAuth =
       }
 
       if (!accessToken) {
-        throw new Error('Token not received');
+        throw new AppError(StatusCode.UNAUTHORIZED, 'Token not received');
       }
 
       if (TokenBlacklist.isRevoked(accessToken)) {
         throw new AppError(StatusCode.UNAUTHORIZED, 'Token has been revoked');
       }
-      const tokenVerification = JWT.verifyToken(
-        accessToken,
-        envVars.JWT.ACCESS_TOKEN_SECRET
-      ) as JwtPayload;
+
+      let tokenVerification: JwtPayload;
+      try {
+        tokenVerification = JWT.verifyToken(
+          accessToken,
+          envVars.JWT.ACCESS_TOKEN_SECRET
+        ) as JwtPayload;
+      } catch {
+        throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid or expired access token');
+      }
+
+      if (
+        !tokenVerification ||
+        tokenVerification.tokenType !== 'access' ||
+        tokenVerification.mfaRequired ||
+        !tokenVerification.userId ||
+        !tokenVerification.email
+      ) {
+        throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid access token');
+      }
 
       // check user exists
       const isUserExist = await prisma.user.findUnique({
@@ -41,20 +54,12 @@ const checkAuth =
         },
       });
       if (!isUserExist) {
-        throw new AppError(StatusCode.BAD_REQUEST, 'User does not exist');
+        throw new AppError(StatusCode.UNAUTHORIZED, 'User does not exist');
       }
 
-      if (isUserExist.status === UserStatus.BLOCKED) {
-        throw new AppError(StatusCode.BAD_REQUEST, 'User is BLOCKED');
+      if (isUserExist.status !== UserStatus.ACTIVE) {
+        throw new AppError(StatusCode.FORBIDDEN, 'User account is not active');
       }
-
-      // if (isUserExist.isDeleted) {
-      // 	throw new AppError(httpStatus.BAD_REQUEST, 'user is removed')
-      // }
-
-      // if (!isUserExist.isVerified) {
-      // 	throw new AppError(httpStatus.BAD_REQUEST, 'user is not verified')
-      // }
 
       const userRole = tokenVerification.role;
       const hasRoleAccess =

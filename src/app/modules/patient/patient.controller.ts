@@ -28,7 +28,7 @@ const getAllPatients = catchAsync(async (req: Request, res: Response) => {
  * Get a single patient by ID
  */
 const getPatientByID = catchAsync(async (req: Request, res: Response) => {
-  const result = await PatientService.getPatientByIDFromDB(req.params.id as string);
+  const result = await PatientService.getPatientByIDFromDB(req.params.id as string, req.user);
 
   sendResponse(res, {
     statusCode: StatusCode.OK,
@@ -94,7 +94,6 @@ const updatePatientInfoByID = catchAsync(async (req: Request, res: Response) => 
     req.user,
     req.body
   );
-  console.log({ user: req.user, data: req.body });
 
   sendResponse(res, {
     statusCode: StatusCode.OK,

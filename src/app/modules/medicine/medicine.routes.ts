@@ -3,6 +3,7 @@ import { UserRole } from '@prisma/client';
 import checkAuth from '@/middlewares/checkAuth';
 import { fileUploader } from '@/config/multer.config';
 import { MedicineController } from './medicine.controller';
+import { paymentLimiter } from '@/middlewares/rateLimiter';
 
 const router = Router();
 
@@ -36,7 +37,12 @@ router.post(
   fileUploader.prescriptionUpload.single('prescription'),
   MedicineController.createOrder
 );
-router.post('/orders/:id/pay', checkAuth(UserRole.PATIENT), MedicineController.initiatePayment);
+router.post(
+  '/orders/:id/pay',
+  checkAuth(UserRole.PATIENT),
+  paymentLimiter,
+  MedicineController.initiatePayment
+);
 router.get('/orders', checkAuth(...shopStaffRoles), MedicineController.getManagedOrders);
 router.patch(
   '/orders/:id/status',

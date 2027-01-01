@@ -3,6 +3,7 @@ import { SettingsService } from '@/modules/settings/settings.service';
 import { JWT } from '@/utils/jwtToken';
 import { envVars } from '@/config/env';
 import { UserRole } from '@prisma/client';
+import { TokenBlacklist } from '@/utils/tokenBlacklist';
 
 export const maintenanceGuard = async (
   req: Request,
@@ -40,10 +41,14 @@ export const maintenanceGuard = async (
       ? authHeader.slice(7)
       : req.cookies?.accessToken;
 
-    if (token) {
+    if (token && !TokenBlacklist.isRevoked(token)) {
       try {
         const decoded = JWT.verifyToken(token, envVars.JWT.ACCESS_TOKEN_SECRET);
-        if (decoded?.role === UserRole.ADMIN || decoded?.role === UserRole.SUPER_ADMIN) {
+        if (
+          decoded?.tokenType === 'access' &&
+          !decoded?.mfaRequired &&
+          (decoded?.role === UserRole.ADMIN || decoded?.role === UserRole.SUPER_ADMIN)
+        ) {
           next();
           return;
         }

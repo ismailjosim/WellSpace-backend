@@ -61,19 +61,37 @@ const getMyPrescriptionsFromDB = async (
 ) => {
   const { page, limit, skip, sortBy, orderBy } = paginationHelper.calcPagination(options);
 
+  if (!user?.userId || !user?.email) {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid authentication identity');
+  }
+
   // Build filter conditions based on filterable fields
   const whereConditions = buildWhereCondition<Prisma.PrescriptionWhereInput>(
     prescriptionsFilterableFields as (keyof Prisma.PrescriptionWhereInput)[],
     filters
   );
 
-  // Role-based base filter
+  // Role-based base filter resolving Patient.id / Doctor.id (not User.id)
   let roleFilter: Prisma.PrescriptionWhereInput = {};
 
   if (user.role === UserRole.PATIENT) {
-    roleFilter = { patientId: user.id };
+    const patient = await prisma.patient.findUnique({
+      where: { email: user.email },
+      select: { id: true, isDeleted: true },
+    });
+    if (!patient || patient.isDeleted) {
+      throw new AppError(StatusCode.NOT_FOUND, 'Patient profile not found');
+    }
+    roleFilter = { patientId: patient.id };
   } else if (user.role === UserRole.DOCTOR) {
-    roleFilter = { doctorId: user.id };
+    const doctor = await prisma.doctor.findUnique({
+      where: { email: user.email },
+      select: { id: true, isDeleted: true },
+    });
+    if (!doctor || doctor.isDeleted) {
+      throw new AppError(StatusCode.NOT_FOUND, 'Doctor profile not found');
+    }
+    roleFilter = { doctorId: doctor.id };
   } else {
     throw new AppError(StatusCode.FORBIDDEN, 'You are not authorized to access this prescription');
   }

@@ -10,6 +10,7 @@ import QRCode from 'qrcode';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { logAuditEvent } from '@/shared/auditService';
+import { TokenBlacklist } from '@/utils/tokenBlacklist';
 
 const mfaSetupIntoDB = async (userPayload: JwtPayload) => {
   const user = await prisma.user.findUniqueOrThrow({
@@ -99,9 +100,13 @@ const mfaChallengeIntoDB = async (
   code: string,
   isBackupCode: boolean = false
 ) => {
+  if (TokenBlacklist.isRevoked(mfaToken)) {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'MFA challenge token has already been used');
+  }
+
   let decoded: JwtPayload;
   try {
-    decoded = JWT.verifyToken(mfaToken, envVars.JWT.ACCESS_TOKEN_SECRET);
+    decoded = JWT.verifyToken(mfaToken, envVars.JWT.MFA_TOKEN_SECRET);
   } catch {
     throw new AppError(
       StatusCode.UNAUTHORIZED,
@@ -109,7 +114,7 @@ const mfaChallengeIntoDB = async (
     );
   }
 
-  if (!decoded.mfaRequired || !decoded.userId) {
+  if (decoded.tokenType !== 'mfa' || !decoded.mfaRequired || !decoded.userId) {
     throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid MFA challenge token');
   }
 
@@ -155,20 +160,23 @@ const mfaChallengeIntoDB = async (
     }
   }
 
-  const tokenPayload = {
+  // Single-use MFA token revocation after successful challenge
+  TokenBlacklist.revoke(mfaToken, 5 * 60 * 1000);
+
+  const basePayload = {
     userId: user.id,
     email: user.email,
     role: user.role,
   };
 
   const accessToken = JWT.generateToken(
-    tokenPayload,
+    { ...basePayload, tokenType: 'access' },
     envVars.JWT.ACCESS_TOKEN_SECRET,
     envVars.JWT.ACCESS_TOKEN_EXPIRES
   );
 
   const refreshToken = JWT.generateToken(
-    tokenPayload,
+    { ...basePayload, tokenType: 'refresh' },
     envVars.JWT.REFRESH_TOKEN_SECRET,
     envVars.JWT.REFRESH_TOKEN_EXPIRES
   );

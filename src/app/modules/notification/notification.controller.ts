@@ -1,7 +1,6 @@
 import type { Request, Response } from 'express';
 import type { JwtPayload } from 'jsonwebtoken';
 import catchAsync from '@/shared/catchAsync';
-import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { pick } from '@/utils/prismaFilter';

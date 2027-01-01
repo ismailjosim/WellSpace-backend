@@ -1,6 +1,5 @@
 import type { Request, Response } from 'express';
 import catchAsync from '@/shared/catchAsync';
-import getRouteParam from '@/shared/getRouteParam';
 import sendResponse from '@/shared/sendResponse';
 import StatusCode from '@/utils/statusCode';
 import { ChatService } from './chat.service';

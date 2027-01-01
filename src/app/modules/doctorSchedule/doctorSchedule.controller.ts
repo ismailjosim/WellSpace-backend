@@ -18,7 +18,7 @@ const createDoctorSchedule = catchAsync(async (req: Request, res: Response) => {
 const getAllDoctorSchedules = catchAsync(async (req: Request, res: Response) => {
   const filters = pick(req.query, scheduleFilterableFields);
   const options = pick(req.query, ['limit', 'page', 'sortBy', 'orderBy']);
-  const result = await DoctorScheduleService.getAllDoctorSchedulesFromDB(filters, options);
+  const result = await DoctorScheduleService.getAllDoctorSchedulesFromDB(options, filters);
   sendResponse(res, {
     statusCode: StatusCode.OK,
     success: true,
@@ -45,7 +45,7 @@ const deleteDoctorScheduleById = catchAsync(async (req: Request, res: Response) 
     req.params.id as string
   );
   sendResponse(res, {
-    statusCode: StatusCode.CREATED,
+    statusCode: StatusCode.OK,
     success: true,
     message: 'schedule deleted successfully!',
     data: result,

@@ -7,6 +7,7 @@ import { pick } from '@/utils/prismaFilter';
 import { NotificationService } from './notification.service';
 import { notificationFilterableFields } from './notification.constants';
 import { NotificationStream } from './notification.stream';
+import { getRouteParam } from '@/shared/getRouteParam';
 
 const getMyNotifications = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
@@ -35,7 +36,7 @@ const getMyNotifications = catchAsync(async (req: Request, res: Response) => {
 
 const markNotificationAsRead = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
-  const { id } = req.params;
+  const id = getRouteParam(req.params.id, 'id');
   const result = await NotificationService.markNotificationAsReadIntoDB(user, id);
 
   sendResponse(res, {
@@ -65,7 +66,7 @@ const streamMyNotifications = catchAsync(async (req: Request, res: Response) => 
 
 const getSingleNotification = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
-  const { id } = req.params;
+  const id = getRouteParam(req.params.id, 'id');
   const result = await NotificationService.getSingleNotificationFromDB(user, id);
 
   sendResponse(res, {

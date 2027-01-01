@@ -83,7 +83,7 @@ const createAppointmentIntoDB = async (
       line_items: [
         {
           price_data: {
-            currency: 'usd',
+            currency: 'bdt',
             product_data: {
               name: `Appointment With ${doctorData.name}`,
             },

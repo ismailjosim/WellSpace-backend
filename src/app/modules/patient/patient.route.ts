@@ -20,7 +20,11 @@ router.delete(
   checkAuth(UserRole.PATIENT),
   PatientController.deleteMyMedicalReport
 );
-router.get('/:id', PatientController.getPatientByID);
+router.get(
+  '/:id',
+  checkAuth(UserRole.PATIENT, UserRole.DOCTOR, UserRole.ADMIN, UserRole.SUPER_ADMIN),
+  PatientController.getPatientByID
+);
 router.patch(
   '/:id',
   checkAuth(UserRole.PATIENT, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.DOCTOR),

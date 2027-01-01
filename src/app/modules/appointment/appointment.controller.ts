@@ -10,6 +10,7 @@ import { appointmentFilterableFields } from './appointment.constant';
 import { AppointmentStatus } from '@prisma/client';
 import AppError from '../../helpers/AppError';
 import { PaymentService } from '../payment/payment.service';
+import { getRouteParam } from '@/shared/getRouteParam';
 
 const createAppointment = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
@@ -95,7 +96,7 @@ const createAppointmentWithPayLater = catchAsync(async (req: Request, res: Respo
 
 const initiatePayment = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as JwtPayload;
-  const id = getRouteParam(req, 'id');
+  const id = getRouteParam(req.params.id, 'id');
   const result = await AppointmentService.initiatePaymentForAppointment(id, user);
 
   sendResponse(res, {

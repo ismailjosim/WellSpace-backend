@@ -21,3 +21,11 @@ export const paymentLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+export const aiSuggestionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'Too many AI suggestion requests, please try again later.',
+  standardHeaders: true,
+  legacyHeaders: false,
+});

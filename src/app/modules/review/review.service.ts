@@ -5,9 +5,12 @@ import StatusCode from '@/utils/statusCode';
 import { paginationHelper, type IOptions } from '@/utils/paginationHelper';
 import { AppointmentStatus } from '@prisma/client';
 
-const getReviewsByDoctorFromDB = async (doctorId: string, options: IOptions) => {
+const getReviewsByDoctorFromDB = async (
+  doctorId: string | undefined,
+  options: IOptions
+) => {
   const { page, limit, skip } = paginationHelper.calcPagination(options);
-  const where = { doctorId };
+  const where = doctorId ? { doctorId } : {};
 
   const [data, total, ratingSummary] = await Promise.all([
     prisma.review.findMany({
@@ -20,6 +23,13 @@ const getReviewsByDoctorFromDB = async (doctorId: string, options: IOptions) => 
           select: {
             name: true,
             profilePhoto: true,
+          },
+        },
+        doctor: {
+          select: {
+            id: true,
+            name: true,
+            designation: true,
           },
         },
       },

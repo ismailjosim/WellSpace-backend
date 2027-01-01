@@ -36,8 +36,9 @@ const loginIntoDB = async (payload: Partial<User>) => {
         email: user.email,
         role: user.role,
         mfaRequired: true,
+        tokenType: 'mfa',
       },
-      envVars.JWT.ACCESS_TOKEN_SECRET,
+      envVars.JWT.MFA_TOKEN_SECRET,
       '5m'
     );
 
@@ -52,25 +53,30 @@ const loginIntoDB = async (payload: Partial<User>) => {
     };
   }
 
-  const tokenPayload = {
+  const basePayload = {
     userId: user.id,
     email: user.email,
     role: user.role,
   };
 
   const accessToken = JWT.generateToken(
-    tokenPayload,
+    { ...basePayload, tokenType: 'access' },
     envVars.JWT.ACCESS_TOKEN_SECRET,
     envVars.JWT.ACCESS_TOKEN_EXPIRES
   );
 
   const refreshToken = JWT.generateToken(
-    tokenPayload,
+    { ...basePayload, tokenType: 'refresh' },
     envVars.JWT.REFRESH_TOKEN_SECRET,
     envVars.JWT.REFRESH_TOKEN_EXPIRES
   );
 
-  const { password: _password, ...userWithoutPassword } = user;
+  const {
+    password: _password,
+    mfaSecret: _mfaSecret,
+    mfaBackupCodes: _mfaBackupCodes,
+    ...userWithoutPassword
+  } = user;
 
   return {
     accessToken,
@@ -88,7 +94,11 @@ const refreshTokenFromDB = async (token: string) => {
   try {
     decodedData = JWT.verifyToken(token, envVars.JWT.REFRESH_TOKEN_SECRET);
   } catch {
-    throw new AppError(StatusCode.BAD_REQUEST, 'You are not authorized');
+    throw new AppError(StatusCode.UNAUTHORIZED, 'You are not authorized');
+  }
+
+  if (!decodedData || decodedData.tokenType !== 'refresh' || !decodedData.email) {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid refresh token');
   }
 
   // Revoke the old refresh token (token rotation)
@@ -101,19 +111,19 @@ const refreshTokenFromDB = async (token: string) => {
     },
   });
 
-  const tokenPayload = {
+  const basePayload = {
     userId: userData.id,
     email: userData.email,
     role: userData.role,
   };
 
   const accessToken = JWT.generateToken(
-    tokenPayload,
+    { ...basePayload, tokenType: 'access' },
     envVars.JWT.ACCESS_TOKEN_SECRET,
     envVars.JWT.ACCESS_TOKEN_EXPIRES
   );
   const refreshToken = JWT.generateToken(
-    tokenPayload,
+    { ...basePayload, tokenType: 'refresh' },
     envVars.JWT.REFRESH_TOKEN_SECRET,
     envVars.JWT.REFRESH_TOKEN_EXPIRES
   );
@@ -129,7 +139,23 @@ const getMeFromDB = async (userSession: any) => {
   if (!userSession || typeof userSession !== 'string') {
     throw new AppError(StatusCode.UNAUTHORIZED, 'Authentication token not provided');
   }
-  const decodedData = JWT.verifyToken(userSession, envVars.JWT.ACCESS_TOKEN_SECRET);
+  if (TokenBlacklist.isRevoked(userSession)) {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'Token has been revoked');
+  }
+  let decodedData;
+  try {
+    decodedData = JWT.verifyToken(userSession, envVars.JWT.ACCESS_TOKEN_SECRET);
+  } catch {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid or expired access token');
+  }
+  if (
+    !decodedData ||
+    decodedData.tokenType !== 'access' ||
+    decodedData.mfaRequired ||
+    !decodedData.email
+  ) {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'Invalid access token');
+  }
   const userData = await prisma.user.findUniqueOrThrow({
     where: {
       email: decodedData.email,

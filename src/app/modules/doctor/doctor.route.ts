@@ -3,11 +3,12 @@ import { DoctorController } from './doctor.controller';
 import checkAuth from '@/middlewares/checkAuth';
 import { UserRole } from '@prisma/client';
 import { fileUploader } from '@/config/multer.config';
+import { aiSuggestionLimiter } from '@/middlewares/rateLimiter';
 
 const router = Router();
 
 router.get('/', DoctorController.getAllDoctor);
-router.post('/suggestion', DoctorController.getAISuggestion);
+router.post('/suggestion', aiSuggestionLimiter, DoctorController.getAISuggestion);
 
 router.post(
   '/verification/documents',

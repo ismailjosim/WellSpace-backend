@@ -6,6 +6,7 @@ import StatusCode from '@/utils/statusCode';
 import { PrescriptionService } from './prescription.service';
 import { pick } from '../../utils/prismaFilter';
 import { prescriptionsFilterableFields } from './prescription.const';
+import { getRouteParam } from '@/shared/getRouteParam';
 
 const createPrescription = catchAsync(async (req: Request, res: Response) => {
   const result = await PrescriptionService.createPrescriptionIntoDB(req.user, req.body);
@@ -36,7 +37,7 @@ const getMyPrescriptions = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getSinglePrescription = catchAsync(async (req: Request, res: Response) => {
-  const id = getRouteParam(req, 'id');
+  const id = getRouteParam(req.params.id, 'id');
   const prescription = await PrescriptionService.getSinglePrescriptionFromDB(req.user, id);
 
   sendResponse(res, {
@@ -68,7 +69,7 @@ const getDoctorDueFollowUps = catchAsync(async (req: Request, res: Response) => 
 });
 
 const bookFollowUpAppointment = catchAsync(async (req: Request, res: Response) => {
-  const id = getRouteParam(req, 'id');
+  const id = getRouteParam(req.params.id, 'id');
   const { scheduleId } = req.body;
   const result = await PrescriptionService.bookFollowUpAppointmentInDB(req.user, id, scheduleId);
 

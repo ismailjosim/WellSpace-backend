@@ -34,7 +34,7 @@ router.delete(
 
 router.delete(
   '/:id',
-  checkAuth(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.DOCTOR, UserRole.PATIENT),
+  checkAuth(UserRole.ADMIN, UserRole.SUPER_ADMIN),
   ScheduleController.deleteSchedule
 );
 

@@ -1,6 +1,6 @@
 import { prisma } from '@/config/prisma.config';
 import { paginationHelper, type IOptions } from '@/utils/paginationHelper';
-import type { Prisma } from '@prisma/client';
+import { VerificationStatus, type Prisma } from '@prisma/client';
 import type { JwtPayload } from 'jsonwebtoken';
 import type { IDoctorUpdateInput } from './doctor.interface';
 import AppError from '@/helpers/AppError';
@@ -10,14 +10,49 @@ import openAIConfig from '../../config/openRouter.config';
 import { envVars } from '@/config/env';
 import { logAuditEvent } from '@/shared/auditService';
 
-const doctorSuggestionInclude = {
-  doctorSpecialties: {
-    include: { specialties: true },
-  },
-} satisfies Prisma.DoctorInclude;
+const PUBLIC_DOCTOR_SEARCHABLE_FIELDS = [
+  'name',
+  'qualification',
+  'designation',
+  'currentWorkingPlace',
+] as const;
+
+const PUBLIC_DOCTOR_FILTER_FIELDS = ['gender'] as const;
+
+const sanitizePublicDoctor = <T extends Record<string, any>>(doctor: T) => ({
+  id: doctor.id,
+  name: doctor.name,
+  profilePhoto: doctor.profilePhoto,
+  experience: doctor.experience,
+  gender: doctor.gender,
+  appointmentFee: doctor.appointmentFee,
+  qualification: doctor.qualification,
+  currentWorkingPlace: doctor.currentWorkingPlace,
+  averageRating: doctor.averageRating,
+  designation: doctor.designation,
+  verificationStatus: doctor.verificationStatus,
+  doctorSpecialties: doctor.doctorSpecialties,
+  ...(doctor.doctorSchedules !== undefined ? { doctorSchedules: doctor.doctorSchedules } : {}),
+  ...(doctor.reviews !== undefined ? { reviews: doctor.reviews } : {}),
+});
 
 type DoctorForSuggestion = Prisma.DoctorGetPayload<{
-  include: typeof doctorSuggestionInclude;
+  select: {
+    id: true;
+    name: true;
+    profilePhoto: true;
+    experience: true;
+    gender: true;
+    appointmentFee: true;
+    qualification: true;
+    currentWorkingPlace: true;
+    averageRating: true;
+    designation: true;
+    verificationStatus: true;
+    doctorSpecialties: {
+      include: { specialties: true };
+    };
+  };
 }>;
 
 const symptomSpecialtyKeywords: Record<string, string[]> = {
@@ -144,7 +179,6 @@ const normalizeRecommendedDoctors = (
       return doctors.find((availableDoctor) => {
         return (
           (typeof doctor.id === 'string' && availableDoctor.id === doctor.id) ||
-          (typeof doctor.email === 'string' && availableDoctor.email === doctor.email) ||
           (typeof doctor.name === 'string' &&
             availableDoctor.name.toLowerCase() === doctor.name.toLowerCase())
         );
@@ -165,7 +199,11 @@ const normalizeRecommendedDoctors = (
 /*
  * Get all doctors (paginated & filterable)
  */
-const getAllDoctorFromDB = async (filters: any, options: IOptions) => {
+const getAllDoctorFromDB = async (
+  filters: any,
+  options: IOptions,
+  includePrivate: boolean = false
+) => {
   const { page, limit, skip } = paginationHelper.calcPagination(options);
 
   const {
@@ -182,8 +220,11 @@ const getAllDoctorFromDB = async (filters: any, options: IOptions) => {
   const andConditions: Prisma.DoctorWhereInput[] = [];
 
   if (searchTerm) {
+    const searchableFields = includePrivate
+      ? doctorSearchableFields
+      : PUBLIC_DOCTOR_SEARCHABLE_FIELDS;
     andConditions.push({
-      OR: doctorSearchableFields.map((field) => ({
+      OR: searchableFields.map((field) => ({
         [field]: {
           contains: searchTerm,
           mode: 'insensitive',
@@ -272,7 +313,12 @@ const getAllDoctorFromDB = async (filters: any, options: IOptions) => {
   }
 
   if (Object.keys(filterData).length > 0) {
-    const filterConditions = Object.keys(filterData).map((key) => ({
+    const allowedFilterKeys = includePrivate
+      ? Object.keys(filterData)
+      : Object.keys(filterData).filter((key) =>
+          (PUBLIC_DOCTOR_FILTER_FIELDS as readonly string[]).includes(key)
+        );
+    const filterConditions = allowedFilterKeys.map((key) => ({
       [key]: {
         equals: (filterData as any)[key],
       },
@@ -282,6 +328,7 @@ const getAllDoctorFromDB = async (filters: any, options: IOptions) => {
 
   andConditions.push({
     isDeleted: false,
+    ...(includePrivate ? {} : { verificationStatus: VerificationStatus.VERIFIED }),
   });
 
   const whereConditions: Prisma.DoctorWhereInput =
@@ -330,7 +377,7 @@ const getAllDoctorFromDB = async (filters: any, options: IOptions) => {
       page,
       limit,
     },
-    data: result,
+    data: includePrivate ? result : result.map((doc) => sanitizePublicDoctor(doc)),
   };
 };
 
@@ -458,7 +505,7 @@ const updateProfileInfoIntoDB = async (id: string, payload: IDoctorUpdateInput) 
 /*
  * Get single doctor by ID
  */
-const getSingleDoctorByIDFromDB = async (id: string) => {
+const getSingleDoctorByIDFromDB = async (id: string, includePrivate: boolean = false) => {
   const doctor = await prisma.doctor.findUnique({
     where: { id, isDeleted: false },
     include: {
@@ -480,11 +527,15 @@ const getSingleDoctorByIDFromDB = async (id: string) => {
     },
   });
 
-  if (!doctor || doctor.isDeleted) {
+  if (
+    !doctor ||
+    doctor.isDeleted ||
+    (!includePrivate && doctor.verificationStatus !== VerificationStatus.VERIFIED)
+  ) {
     throw new AppError(StatusCode.NOT_FOUND, 'Doctor not found');
   }
 
-  return {
+  const mappedDoctor = {
     ...doctor,
     doctorSpecialties: doctor.doctorSpecialties.map((ds) => ({
       id: ds.specialties.id,
@@ -492,6 +543,8 @@ const getSingleDoctorByIDFromDB = async (id: string) => {
       icon: ds.specialties.icon,
     })),
   };
+
+  return includePrivate ? mappedDoctor : sanitizePublicDoctor(mappedDoctor);
 };
 
 /*
@@ -533,14 +586,31 @@ const getAISuggestionFromDB = async (payload: { symptoms: string }) => {
     throw new AppError(StatusCode.BAD_REQUEST, 'Symptoms are required!');
   }
 
-  // 🩺 1. Fetch all doctors from DB with specialties
-  const doctors = await prisma.doctor.findMany({
+  // 🩺 1. Fetch verified doctors from DB (sanitized to public clinical fields only)
+  const rawDoctors = await prisma.doctor.findMany({
     where: {
       isDeleted: false,
       verificationStatus: 'VERIFIED',
     },
-    include: doctorSuggestionInclude,
+    select: {
+      id: true,
+      name: true,
+      profilePhoto: true,
+      experience: true,
+      gender: true,
+      appointmentFee: true,
+      qualification: true,
+      currentWorkingPlace: true,
+      averageRating: true,
+      designation: true,
+      verificationStatus: true,
+      doctorSpecialties: {
+        include: { specialties: true },
+      },
+    },
   });
+
+  const doctors = rawDoctors.map((doc) => sanitizePublicDoctor(doc)) as DoctorForSuggestion[];
 
   if (doctors.length === 0) {
     return {

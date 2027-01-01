@@ -1,4 +1,6 @@
 import type { Admin, Prisma } from '@prisma/client';
+import AppError from '@/helpers/AppError';
+import StatusCode from '@/utils/statusCode';
 
 import { buildWhereCondition } from '@/utils/prismaFilter';
 import { paginationHelper } from '@/utils/paginationHelper';
@@ -71,14 +73,19 @@ const getShopStaffFromDB = async () => {
   });
 };
 const updateAdminInfoIntoDB = async (id: string, payload: Partial<Admin>) => {
-  // 🚫 Prevent user from updating email
+  // 🚫 Prevent user from updating email or privileged flags
   if ('email' in payload) {
-    throw new Error('You are not authorized to update the email address');
+    throw new AppError(StatusCode.FORBIDDEN, 'You are not authorized to update the email address');
   }
+
+  const allowedData: Prisma.AdminUpdateInput = {};
+  if (payload.name !== undefined) allowedData.name = payload.name;
+  if (payload.contactNumber !== undefined) allowedData.contactNumber = payload.contactNumber;
+  if (payload.profilePhoto !== undefined) allowedData.profilePhoto = payload.profilePhoto;
 
   const result = await prisma.admin.update({
     where: { id },
-    data: payload as Prisma.AdminUpdateInput,
+    data: allowedData,
   });
 
   return result;

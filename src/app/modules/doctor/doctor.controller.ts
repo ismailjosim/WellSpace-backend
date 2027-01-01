@@ -5,6 +5,44 @@ import StatusCode from '@/utils/statusCode';
 import { DoctorService } from './doctor.service';
 import { pick } from '@/utils/prismaFilter';
 import { doctorFilterableFields } from './doctor.constant';
+import { JWT } from '@/utils/jwtToken';
+import { envVars } from '@/config/env';
+import { TokenBlacklist } from '@/utils/tokenBlacklist';
+import { prisma } from '@/config/prisma.config';
+import { UserRole, UserStatus } from '@prisma/client';
+
+const isAdminRequest = async (req: Request): Promise<boolean> => {
+  let token = req?.headers?.authorization || req?.cookies?.accessToken;
+  if (token && token.startsWith('Bearer ')) {
+    token = token.slice(7);
+  }
+  if (!token || TokenBlacklist.isRevoked(token)) {
+    return false;
+  }
+  try {
+    const decoded = JWT.verifyToken(token, envVars.JWT.ACCESS_TOKEN_SECRET);
+    if (
+      !decoded ||
+      decoded.tokenType !== 'access' ||
+      decoded.mfaRequired ||
+      !decoded.email ||
+      (decoded.role !== UserRole.ADMIN && decoded.role !== UserRole.SUPER_ADMIN)
+    ) {
+      return false;
+    }
+    const user = await prisma.user.findUnique({
+      where: { email: decoded.email },
+      select: { role: true, status: true },
+    });
+    return Boolean(
+      user &&
+        user.status === UserStatus.ACTIVE &&
+        (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN)
+    );
+  } catch {
+    return false;
+  }
+};
 
 const getAllDoctor = catchAsync(async (req: Request, res: Response) => {
   const queryOptions = pick(req.query, ['page', 'limit', 'sortBy', 'orderBy', 'sortOrder']);
@@ -15,7 +53,8 @@ const getAllDoctor = catchAsync(async (req: Request, res: Response) => {
     orderBy: (queryOptions.orderBy || queryOptions.sortOrder) as string | undefined,
   };
   const filters = pick(req.query, doctorFilterableFields);
-  const result = await DoctorService.getAllDoctorFromDB(filters, options);
+  const includePrivate = await isAdminRequest(req);
+  const result = await DoctorService.getAllDoctorFromDB(filters, options, includePrivate);
 
   sendResponse(res, {
     statusCode: StatusCode.OK,
@@ -38,7 +77,8 @@ const updateProfileInfo = catchAsync(async (req: Request, res: Response) => {
 });
 const getSingleDoctorByID = catchAsync(async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const result = await DoctorService.getSingleDoctorByIDFromDB(id);
+  const includePrivate = await isAdminRequest(req);
+  const result = await DoctorService.getSingleDoctorByIDFromDB(id, includePrivate);
   sendResponse(res, {
     statusCode: StatusCode.OK,
     success: true,

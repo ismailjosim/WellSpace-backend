@@ -27,6 +27,17 @@ const getAllUsersFromDB = async (params: any, options: IOptions) => {
     skip,
     take: limit,
     where: whereConditions,
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      needPasswordChange: true,
+      status: true,
+      isMfaEnabled: true,
+      mfaMethod: true,
+      createdAt: true,
+      updatedAt: true,
+    },
     orderBy: {
       [sortBy]: orderBy,
     },

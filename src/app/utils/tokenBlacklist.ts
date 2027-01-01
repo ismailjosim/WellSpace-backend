@@ -1,7 +1,7 @@
 const revokedTokens = new Map<string, number>();
 
 // Clean up expired tokens periodically
-setInterval(
+const cleanupTimer = setInterval(
   () => {
     const now = Date.now();
     for (const [token, expiresAt] of revokedTokens.entries()) {
@@ -12,6 +12,7 @@ setInterval(
   },
   10 * 60 * 1000
 );
+cleanupTimer.unref();
 
 export const TokenBlacklist = {
   revoke(token: string, expiresInMs: number = 7 * 24 * 60 * 60 * 1000) {

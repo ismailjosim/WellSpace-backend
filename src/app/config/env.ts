@@ -16,6 +16,8 @@ interface EnvConfig {
     ACCESS_TOKEN_EXPIRES: string;
     REFRESH_TOKEN_SECRET: string;
     REFRESH_TOKEN_EXPIRES: string;
+    MFA_TOKEN_SECRET: string;
+    RESET_PASSWORD_TOKEN_SECRET: string;
   };
   OPEN_ROUTER_API_KEY: string;
   STRIPE_SECRET_KEY: string;
@@ -45,6 +47,8 @@ const loadEnvVars = (): EnvConfig => {
     'ACCESS_TOKEN_EXPIRES',
     'REFRESH_TOKEN_SECRET',
     'REFRESH_TOKEN_EXPIRES',
+    'MFA_TOKEN_SECRET',
+    'RESET_PASSWORD_TOKEN_SECRET',
     'OPEN_ROUTER_API_KEY',
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',
@@ -76,6 +80,8 @@ const loadEnvVars = (): EnvConfig => {
       ACCESS_TOKEN_EXPIRES: process.env.ACCESS_TOKEN_EXPIRES as string,
       REFRESH_TOKEN_SECRET: process.env.REFRESH_TOKEN_SECRET as string,
       REFRESH_TOKEN_EXPIRES: process.env.REFRESH_TOKEN_EXPIRES as string,
+      MFA_TOKEN_SECRET: process.env.MFA_TOKEN_SECRET as string,
+      RESET_PASSWORD_TOKEN_SECRET: process.env.RESET_PASSWORD_TOKEN_SECRET as string,
     },
     OPEN_ROUTER_API_KEY: process.env.OPEN_ROUTER_API_KEY as string,
     STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY as string,

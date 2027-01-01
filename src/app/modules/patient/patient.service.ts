@@ -1,5 +1,5 @@
 import { paginationHelper, type IOptions } from '@/utils/paginationHelper';
-import { type Prisma, UserRole } from '@prisma/client';
+import { AppointmentStatus, type Prisma, UserRole } from '@prisma/client';
 import { buildWhereCondition } from '@/utils/prismaFilter';
 import { prisma } from '@/config/prisma.config';
 import { patientSearchableFields } from './patient.constants';
@@ -50,10 +50,90 @@ const getAllPatientsFromDB = async (filters: any, options: IOptions) => {
   };
 };
 
+const PATIENT_UPDATABLE_FIELDS = ['name', 'profilePhoto', 'contactNumber', 'address'] as const;
+const HEALTH_DATA_UPDATABLE_FIELDS = [
+  'gender',
+  'dateOfBirth',
+  'bloodGroup',
+  'hasAllergies',
+  'hasDiabetes',
+  'height',
+  'weight',
+  'smokingStatus',
+  'dietaryPreferences',
+  'pregnancyStatus',
+  'mentalHealthHistory',
+  'immunizationStatus',
+  'hasPastSurgeries',
+  'recentAnxiety',
+  'recentDepression',
+  'maritalStatus',
+] as const;
+
+const pickAllowedFields = <T extends readonly string[]>(
+  source: Record<string, any> | undefined,
+  allowedKeys: T
+): Record<string, any> => {
+  if (!source || typeof source !== 'object') return {};
+  const result: Record<string, any> = {};
+  for (const key of allowedKeys) {
+    if (key in source && source[key] !== undefined) {
+      result[key] = source[key];
+    }
+  }
+  return result;
+};
+
+const verifyPatientAccess = async (
+  patient: { id: string; email: string },
+  user: JwtPayload
+) => {
+  if (!user?.role || !user?.email) {
+    throw new AppError(StatusCode.UNAUTHORIZED, 'Authentication required');
+  }
+
+  if (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) {
+    return;
+  }
+
+  if (user.role === UserRole.PATIENT) {
+    if (patient.email !== user.email) {
+      throw new AppError(StatusCode.FORBIDDEN, 'You are not authorized to access this patient record');
+    }
+    return;
+  }
+
+  if (user.role === UserRole.DOCTOR) {
+    const assignedAppointment = await prisma.appointment.findFirst({
+      where: {
+        patientId: patient.id,
+        doctor: {
+          email: user.email,
+          isDeleted: false,
+        },
+        status: {
+          not: AppointmentStatus.CANCELED,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (!assignedAppointment) {
+      throw new AppError(
+        StatusCode.FORBIDDEN,
+        'Doctors can only access records of patients assigned to them'
+      );
+    }
+    return;
+  }
+
+  throw new AppError(StatusCode.FORBIDDEN, 'You are not authorized to access this patient record');
+};
+
 /*
  * Get single patient by ID
  */
-const getPatientByIDFromDB = async (id: string) => {
+const getPatientByIDFromDB = async (id: string, user: JwtPayload) => {
   const result = await prisma.patient.findUnique({
     where: { id },
     include: {
@@ -67,6 +147,8 @@ const getPatientByIDFromDB = async (id: string) => {
   if (!result || result.isDeleted) {
     throw new AppError(StatusCode.NOT_FOUND, 'Patient not found');
   }
+
+  await verifyPatientAccess(result, user);
 
   return result;
 };
@@ -98,14 +180,15 @@ const getMyHealthRecordFromDB = async (user: JwtPayload) => {
 
 const updateMyHealthDataIntoDB = async (user: JwtPayload, payload: any) => {
   const patientInfo = await getCurrentPatientOrThrow(user);
+  const sanitizedHealthData = pickAllowedFields(payload, HEALTH_DATA_UPDATABLE_FIELDS);
 
   return prisma.patientHealthData.upsert({
     where: { patientId: patientInfo.id },
-    update: payload,
+    update: sanitizedHealthData,
     create: {
-      ...payload,
+      ...sanitizedHealthData,
       patientId: patientInfo.id,
-    },
+    } as Prisma.PatientHealthDataUncheckedCreateInput,
   });
 };
 
@@ -159,7 +242,7 @@ const deleteMyMedicalReportFromDB = async (user: JwtPayload, reportId: string) =
  * Update patient info by ID
  */
 const updatePatientInfoByIDIntoDB = async (id: string, user: JwtPayload, payload: any) => {
-  const { medicalReport, patientHealthData, ...patientData } = payload;
+  const { medicalReport, patientHealthData, ...rawPatientData } = payload || {};
 
   // 1. Find the patient by id
   const patientInfo = await prisma.patient.findUnique({
@@ -173,39 +256,49 @@ const updatePatientInfoByIDIntoDB = async (id: string, user: JwtPayload, payload
     throw new AppError(StatusCode.NOT_FOUND, 'Patient not found');
   }
 
-  // If a PATIENT is updating, make sure they only update their own record
-  if (user?.role === UserRole.PATIENT && patientInfo.email !== user.email) {
-    throw new AppError(StatusCode.FORBIDDEN, 'You are not authorized to update this profile');
+  await verifyPatientAccess(patientInfo, user);
+
+  const sanitizedPatientData = pickAllowedFields(rawPatientData, PATIENT_UPDATABLE_FIELDS);
+
+  if (user.role === UserRole.DOCTOR && Object.keys(sanitizedPatientData).length > 0) {
+    throw new AppError(
+      StatusCode.FORBIDDEN,
+      'Doctors cannot modify patient personal identity fields'
+    );
   }
 
-  // Prevent email modification
-  if ('email' in patientData) {
-    delete patientData.email;
-  }
+  const sanitizedHealthData = pickAllowedFields(patientHealthData, HEALTH_DATA_UPDATABLE_FIELDS);
+  const sanitizedReport =
+    medicalReport &&
+    typeof medicalReport === 'object' &&
+    typeof medicalReport.reportName === 'string' &&
+    typeof medicalReport.reportLink === 'string'
+      ? { reportName: medicalReport.reportName, reportLink: medicalReport.reportLink }
+      : null;
 
   // 2. Run all updates in a single transaction
   return await prisma.$transaction(async (tnx) => {
-    // update patient main info
-    await tnx.patient.update({
-      where: { id: patientInfo.id },
-      data: patientData,
-    });
-
-    // update or create health data
-    if (patientHealthData) {
-      await tnx.patientHealthData.upsert({
-        where: { patientId: patientInfo.id },
-        update: patientHealthData,
-        create: {
-          ...patientHealthData,
-          patientId: patientInfo.id,
-        },
+    if (Object.keys(sanitizedPatientData).length > 0) {
+      await tnx.patient.update({
+        where: { id: patientInfo.id },
+        data: sanitizedPatientData,
       });
     }
-    if (medicalReport) {
+
+    if (Object.keys(sanitizedHealthData).length > 0) {
+      await tnx.patientHealthData.upsert({
+        where: { patientId: patientInfo.id },
+        update: sanitizedHealthData,
+        create: {
+          ...sanitizedHealthData,
+          patientId: patientInfo.id,
+        } as Prisma.PatientHealthDataUncheckedCreateInput,
+      });
+    }
+    if (sanitizedReport) {
       await tnx.medicalReport.create({
         data: {
-          ...medicalReport,
+          ...sanitizedReport,
           patientId: patientInfo.id,
         },
       });

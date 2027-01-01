@@ -13,7 +13,12 @@ export const getMyProfileFromDB = async (user: JwtPayload) => {
       status: UserStatus.ACTIVE,
     },
   });
-  const { password: _password, ...baseUserData } = userInfo;
+  const {
+    password: _password,
+    mfaSecret: _mfaSecret,
+    mfaBackupCodes: _mfaBackupCodes,
+    ...baseUserData
+  } = userInfo;
   let roleBasedData: any = null;
 
   switch (userInfo.role) {
@@ -107,7 +112,12 @@ export const changeProfileStatusIntoDB = async (
     newData: { status },
   });
 
-  const { password: _password, ...userData } = updatedUser;
+  const {
+    password: _password,
+    mfaSecret: _mfaSecret,
+    mfaBackupCodes: _mfaBackupCodes,
+    ...userData
+  } = updatedUser;
   return userData;
 };
 

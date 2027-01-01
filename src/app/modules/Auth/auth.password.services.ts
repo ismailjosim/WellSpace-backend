@@ -7,6 +7,7 @@ import AppError from '../../helpers/AppError';
 import StatusCode from '../../utils/statusCode';
 import type { JwtPayload } from 'jsonwebtoken';
 import { sendMail } from '../../utils/sendEmail';
+import { TokenBlacklist } from '@/utils/tokenBlacklist';
 
 const changePasswordIntoDB = async (oldPassword: string, newPassword: string, user: JwtPayload) => {
   const userData = await prisma.user.findUniqueOrThrow({
@@ -68,18 +69,19 @@ const forgetPasswordIntoDB = async (payload: { email: string }) => {
     userId: userData.id,
     email: userData.email,
     role: userData.role,
+    tokenType: 'reset_password',
   };
 
   const resetPasswordToken = JWT.generateToken(
     tokenPayload,
-    envVars.JWT.ACCESS_TOKEN_SECRET,
+    envVars.JWT.RESET_PASSWORD_TOKEN_SECRET,
     '15m'
   );
 
   const resetUILink = `${envVars.FRONTEND_URL}/reset-password?id=${userData.id}&token=${resetPasswordToken}`;
 
   try {
-    sendMail({
+    await sendMail({
       to: userData.email,
       subject: 'Password Reset',
       templateName: 'forgetPassword',
@@ -103,9 +105,18 @@ const resetPasswordIntoDB = async (
   let userEmail: string;
 
   if (token) {
-    const decodedToken = JWT.verifyToken(token, envVars.JWT.ACCESS_TOKEN_SECRET);
+    if (TokenBlacklist.isRevoked(token)) {
+      throw new AppError(StatusCode.UNAUTHORIZED, 'Reset token has already been used');
+    }
 
-    if (!decodedToken) {
+    let decodedToken: JwtPayload;
+    try {
+      decodedToken = JWT.verifyToken(token, envVars.JWT.RESET_PASSWORD_TOKEN_SECRET);
+    } catch {
+      throw new AppError(StatusCode.FORBIDDEN, 'Invalid or expired reset token!');
+    }
+
+    if (!decodedToken || decodedToken.tokenType !== 'reset_password' || !decodedToken.email) {
       throw new AppError(StatusCode.FORBIDDEN, 'Invalid or expired reset token!');
     }
 
@@ -149,6 +160,10 @@ const resetPasswordIntoDB = async (
       needPasswordChange: false,
     },
   });
+
+  if (token) {
+    TokenBlacklist.revoke(token, 15 * 60 * 1000);
+  }
 };
 
 export const AuthPasswordServices = {

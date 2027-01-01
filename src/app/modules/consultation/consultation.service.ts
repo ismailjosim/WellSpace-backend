@@ -52,6 +52,18 @@ const verifyConsultationAccess = async (appointmentId: string, user: JwtPayload)
     );
   }
 
+  if (
+    user.role !== UserRole.PATIENT &&
+    user.role !== UserRole.DOCTOR &&
+    user.role !== UserRole.ADMIN &&
+    user.role !== UserRole.SUPER_ADMIN
+  ) {
+    throw new AppError(
+      StatusCode.FORBIDDEN,
+      'You are not authorized to access this consultation room'
+    );
+  }
+
   return appointment;
 };
 
@@ -121,7 +133,7 @@ const getOrCreateSession = async (appointmentId: string, user: JwtPayload) => {
 };
 
 const endSession = async (appointmentId: string, user: JwtPayload, notes?: string) => {
-  // const appointment = await verifyConsultationAccess(appointmentId, user);
+  await verifyConsultationAccess(appointmentId, user);
 
   const session = await prisma.consultationSession.findUnique({
     where: { appointmentId },
@@ -164,12 +176,18 @@ const endSession = async (appointmentId: string, user: JwtPayload, notes?: strin
 };
 
 const saveNotes = async (appointmentId: string, user: JwtPayload, notes: string) => {
-  if (user.role !== UserRole.DOCTOR && user.role !== UserRole.ADMIN) {
+  if (
+    user.role !== UserRole.DOCTOR &&
+    user.role !== UserRole.ADMIN &&
+    user.role !== UserRole.SUPER_ADMIN
+  ) {
     throw new AppError(
       StatusCode.FORBIDDEN,
       'Only attending doctors can record consultation notes'
     );
   }
+
+  await verifyConsultationAccess(appointmentId, user);
 
   return prisma.consultationSession.update({
     where: { appointmentId },
